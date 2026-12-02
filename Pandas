@@ -1,0 +1,42 @@
+import pandas as pd
+
+data = pd.read_csv("data.csv", sep=None, engine="python", dtype=str).fillna("")
+
+while True:
+    print("1: показать")
+    print("2: добавить")
+    print("3: изменить")
+    print("4: показать дисперсию")
+    print("5: сохранить и выйти")
+
+    choice = input("Выбор: ")
+
+    if choice == "1":
+        print(data)
+
+    elif choice == "2":
+        data.loc[len(data)] = [input(f"{c}: ") for c in data.columns]
+
+    elif choice == "3":
+        row = int(input("Номер строки: "))
+        col = input(f"Колонка {list(data.columns)}: ")
+        data.loc[row, col] = input("Новое значение: ")
+
+    elif choice == "4":
+        col = input(f"Колонка для расчёта {list(data.columns)}: ")
+
+        if col not in data.columns:
+            print("Такой колонки нет.")
+            continue
+
+        values = pd.to_numeric(data[col], errors="coerce").dropna()
+
+        if len(values) < 2:
+            print("Для расчёта выборочной дисперсии нужно хотя бы 2 числовых значения.")
+        else:
+            print("Выборочная дисперсия:", values.var())
+            print("Дисперсия всей совокупности:", values.var(ddof=0))
+
+    elif choice == "5":
+        data.to_csv("data.csv", index=False, sep=";")
+        break
