@@ -1,149 +1,296 @@
-import hashlib
 import json
 import os
-import time
+import tempfile
+from pathlib import Path
 
-USERS_FILE = "users.json"
-ORDERS_FILE = "orders.json"
-INGREDIENTS_FILE = "ingredients.json"
+ORDERS_FILE = Path("orders.json")
 
-Pizza = {
-        "1": ["Пицца Маргарита 33 см", 449 ["Классическое Тесто", "Томатный Соус", "Сыр Моцарелла", "Свежий Базилик"]],
-        "2": ["Пицца Пепперони 33 см", 499 ["Классическое Тесто", "Томатный Соус", "Сыр Моцарелла", "Острая Колбаса Пепперони"]],
-        "3": ["Пицца Четыре сыра 33 см", 529 ["Классическое Тесто", "Сливочный Соус", "Сыр Моцарелла", "Сыр Горгонзола", "Сыр Пармезан", "Сыр Чеддер"]],
-        "4": ["Пицца Гавайская 33 см", 519 ["Классическое Тесто", "Томатный Соус", "Сыр Моцарелла", "Свежий Ананас", "Ветчина"]],
-        "5": ["Пицца Грибная 33 см", 499 ["Классическое Тесто", "Сливочный Соус", "Сыр Моцарелла", "Грибы Шампиньоны"]],
-        "6": ["Пицца Мясная 33 см", 699 ["Классическое Тесто", "Томатный Соус", "Сыр Моцарелла", "Говяжий Фарш", "Томат", "Болгарский Перец", "Лук", "Чеснок"]]
+
+PIZZA_MENU = {
+    "1": {"name": "Пицца Маргарита 33 см","price": 449,"ingredients": ["Классическое тесто","Томатный соус","Сыр Моцарелла","Свежий базилик",],},
+    "2": {"name": "Пицца Пепперони 33 см","price": 499,"ingredients": ["Классическое тесто","Томатный соус","Сыр Моцарелла","Острая колбаса Пепперони",],},
+    "3": {"name": "Пицца Четыре сыра 33 см","price": 529,"ingredients": ["Классическое тесто","Сливочный соус","Сыр Моцарелла","Сыр Горгонзола","Сыр Пармезан","Сыр Чеддер",],},
+    "4": {"name": "Пицца Гавайская 33 см","price": 519,"ingredients": ["Классическое тесто","Томатный соус","Сыр Моцарелла","Свежий ананас","Ветчина",],},
+    "5": {"name": "Пицца Грибная 33 см","price": 499,"ingredients": ["Классическое тесто","Сливочный соус","Сыр Моцарелла","Грибы Шампиньоны",],},
+    "6": {"name": "Пицца Мясная 33 см","price": 699,"ingredients": ["Классическое тесто","Томатный соус","Сыр Моцарелла","Говяжий фарш","Томат","Болгарский перец","Лук","Чеснок",],},
 }
 
-Adult_menu = {
 
-    "Напитки":
-        {
-        "1": ["Evervess Cola 400 мл", 199],
-        "2": ["Sprite 400 мл", 199],
-        "3": ["Fanta 400 мл", 199],
-        "4": ["Вода Негазированная 400 мл", 99]
-        },
-
-    "Фритюр":
-        {
-        "1": ["Картофель Фри 200 г", 129],
-        "2": ["Нагеттсы 300 г", 149],
-        "3": ["Сырные Палочки 300 г", 299]
-        }
+ADULT_MENU = {
+    "Напитки": {
+        "1": {"name": "Evervess Cola 400 мл", "price": 199},
+        "2": {"name": "Sprite 400 мл", "price": 199},
+        "3": {"name": "Fanta 400 мл", "price": 199},
+        "4": {"name": "Вода негазированная 400 мл", "price": 99},
+    },
+    "Фритюр": {
+        "1": {"name": "Картофель фри 200 г", "price": 129},
+        "2": {"name": "Наггетсы 300 г", "price": 149},
+        "3": {"name": "Сырные палочки 300 г", "price": 299},
+    },
 }
 
-Kids_menu = {
-    
-    "Напитки":
-        {
-        "1": ["Яблочный сок 200 мл", 79],
-        "2": ["Апельсиновый сок 200 мл", 79],
-        "3": ["Вода Негазированная 200 мл", 49]
-        },
 
-    "Фритюр":
-        {
-        "1": ["Картофель Фри 100 г", 69],
-        "2": ["Нагеттсы 150 г", 79],
-        "3": ["Сырные Палочки 150 г", 149]
-        }
+KIDS_MENU = {
+    "Напитки": {
+        "1": {"name": "Яблочный сок 200 мл", "price": 79},
+        "2": {"name": "Апельсиновый сок 200 мл", "price": 79},
+        "3": {"name": "Вода негазированная 200 мл", "price": 49},
+    },
+    "Фритюр": {
+        "1": {"name": "Картофель фри 100 г", "price": 69},
+        "2": {"name": "Наггетсы 150 г", "price": 79},
+        "3": {"name": "Сырные палочки 150 г", "price": 149},
+    },
 }
 
-def get_age():
+
+def ask_int(prompt, minimum=None, maximum=None):
+
     while True:
         try:
-            age_client = int(input("Укажите возраст клиента: "))
-            if age_client < 0:
-                print("Некорректный возраст!")
-                continue
-            return age_client
+            number = int(input(prompt).strip())
         except ValueError:
-            print("Некорректное число!")
+            print("Введите целое число.")
+            continue
 
-def show_menu(age_client):
-    if age_client < 10:
-        print("     Детское меню:")
-        current_menu = Kids_menu
+        if minimum is not None and number < minimum:
+            print(f"Число должно быть не меньше {minimum}.")
+            continue
+
+        if maximum is not None and number > maximum:
+            print(f"Число должно быть не больше {maximum}.")
+            continue
+        return number
+
+def age_group(age):
+
+    if age <= 7:
+        return "детское"
     else:
-        print("     Взрослое меню:")
-        current_menu = Adult_menu
-    print()
-    for num, (name, price) in current_menu.items():
-        print(f"{num}: {name} - {price}")
-    return current_menu
+        return "взрослое"
 
-def get_position(menu):
-    total = 0
-    position = []
+def load_orders():
+
+    if not ORDERS_FILE.exists():
+        return []
+
+    try:
+        with ORDERS_FILE.open("r", encoding="utf-8") as file:
+            orders = json.load(file)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(
+            f"Файл {ORDERS_FILE} повреждён или содержит неверный JSON."
+        ) from error
+
+    if not isinstance(orders, list):
+        raise RuntimeError(f"В файле {ORDERS_FILE} ожидался список заказов.")
+    return orders
+
+
+def save_order(order):
+
+    orders = load_orders()
+    orders.append(order)
+    ORDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=ORDERS_FILE.parent,delete=False,) as temp_file:
+            json.dump(orders, temp_file, ensure_ascii=False, indent=2)
+            temp_path = Path(temp_file.name)
+
+        temp_path.replace(ORDERS_FILE)
+    finally:
+        if temp_path and temp_path.exists():
+            temp_path.unlink()
+
+def show_menu(person):
+
+    if age_group(person["age"]) == "детское":
+        extra_menu = KIDS_MENU
+    else:
+        extra_menu = ADULT_MENU
+
+    categories = {"Пицца": PIZZA_MENU, **extra_menu}
+    selected_items = []
+
     while True:
-        try:
-            choice = int(input("Введите номер выбранной позиции. Если завершили заказ, нажмите 0: "))
-        except ValueError:
-            print("Некорректный выбор!")
+        category_names = list(categories.keys())
+        print(f"Меню для {person['name']}:")
+
+        for number, category_name in enumerate(category_names, start=1):
+            print(f"{number}. {category_name}")
+        print("0. Закончить выбор")
+        category_choice = ask_int("Выберите меню: ",minimum=0,maximum=len(category_names),)
+
+        if category_choice == 0:
+            break
+        category_name = category_names[category_choice - 1]
+        menu = categories[category_name]
+        print(f"Меню «{category_name}»:")
+
+        for number, item in menu.items():
+            print(f"{number}. {item['name']} — {item['price']} ₽")
+        print("0. Назад")
+        item_choice = ask_int("Выберите позицию: ",minimum=0,maximum=len(menu),)
+
+        if item_choice == 0:
             continue
 
-        if choice == 0:
-            break
-        if choice in menu:
-            name, price = menu[choice]
-            total = total + price
-            position.append({"Позиция": name, "Сумма заказа": price})
-            print(f"Добавлено: {name} за {price}р . Текущая сумма: {total}")
-        else:
-            print("Такой позиции нет в меню!")
-    return position, total
+        item = menu[str(item_choice)]
+        quantity = ask_int("Количество: ", minimum=1)
+        selected_item = {
+            "name": item["name"],
+            "price": item["price"],
+            "quantity": quantity,
+            "subtotal": item["price"] * quantity,
+            "category": category_name,}
 
-def pay(total):
-    if total == 0:
-        print("Сначала сделайте заказ!")
-        return
-    print(f"Итоговыя сумма к оплате: {total}р")
+        if "ingredients" in item:
+            selected_item["ingredients"] = item["ingredients"]
+
+        selected_items.append(selected_item)
+        print(f"Добавлено: {item['name']} × {quantity}")
+    return selected_items
+
+def choose_payment(total):
+
+    print(f"Итоговая сумма к оплате: {total} ₽")
     while True:
-        pay_method = input("Чем будите оплачивать? (Наличными/Картой): ")
-        if pay_method == "Картой":
-            print("Оплата принята!")
-            return "Картой", None
-        elif pay_method == "Наличными":
+        method = input("Оплата (наличные/карта): ").strip().lower()
+
+        if method in {"наличные", "наличными", "нал"}:
             while True:
-                try:
-                    cash_give = float(input("Введите сумму которой вы хотите оплатить заказ: "))
-                    if cash_give < total:
-                        print("Недостаточно средств!")
-                        continue
-                    change = cash_give - total
-                    print("Принято!")
-                    print(f"Ваша сдача: {change}р")
-                    break
-                except ValueError:
-                    print("Некорректная сумма!")
-        else:
-            print("Некорректный способ оплаты!")
-            continue
+                cash_received = ask_int("Сколько денег передаёте? ₽: ",minimum=0,)
 
-try:
+                if cash_received < total:
+                    print(f"Не хватает {total - cash_received} ₽.")
+                    continue
+                change = cash_received - total
+                print(f"Оплата принята. Сдача: {change} ₽")
+                return {
+                    "method": "наличные",
+                    "cash_received": cash_received,
+                    "change": change,}
+
+        if method in {"карта", "картой"}:
+            print("Выбрана оплата картой. Платёж не обрабатывается программой.")
+            return {
+                "method": "карта",
+                "status": "платёж не обработан",}
+        print("Введите «наличные» или «карта».")
+
+def create_order():
+
+    print("Новый заказ")
+    customers = []
+    quantity_clients = ask_int("Сколько человек в заказе? ",minimum=1,)
+
+    for number in range(1, quantity_clients + 1):
+        print(f"Участник №{number}")
+        name = input("Имя участника: ").strip()
+
+        while not name:
+            print("Имя не должно быть пустым.")
+            name = input("Имя участника: ").strip()
+        age = ask_int("Возраст: ", minimum=0, maximum=120)
+        person = {
+            "name": name,
+            "age": age,
+            "age_group": age_group(age),}
+        person["items"] = show_menu(person)
+
+        customers.append(person)
+    total = sum(item["subtotal"]for customer in customers for item in customer["items"])
+
+    if total == 0:
+        print("Заказ пустой — сохранять нечего.")
+        return
+    payment = choose_payment(total)
+    order = {
+        "id": uuid.uuid4().hex[:8],
+        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "customers": customers,
+        "total": total,
+        "payment": payment,}
+
+    try:
+        save_order(order)
+    except (OSError, RuntimeError) as error:
+        print(f"Не удалось сохранить заказ: {error}")
+        return
+
+    print(f"Заказ №{order['id']} сохранён в {ORDERS_FILE}.")
+    print("Спасибо за заказ! Приходите ещё!")
+
+def show_order(order):
+
+    print(f"Заказ №{order.get('id', '—')} "f"{order.get('created_at', 'дата неизвестна')}")
+
+    for customer in order.get("customers", []):
+        print(f"  {customer.get('name', 'Без имени')}, "f"{customer.get('age', '?')} лет "f"({customer.get('age_group', 'группа не указана')}):")
+
+        for item in customer.get("items", []):
+            print(f"{item.get('name', 'Позиция')} × {item.get('quantity', 0)} — {item.get('subtotal', 0)} ₽")
+
+            ingredients = item.get("ingredients")
+            if ingredients:
+                print(f"Состав: {', '.join(ingredients)}")
+
+    payment = order.get("payment", {})
+    print(f"Итого: {order.get('total', 0)} ₽")
+    print(f"Оплата: {payment.get('method', 'не указана')}")
+
+    if "cash_received" in payment:
+        print(f"Получено: {payment['cash_received']} ₽; "f"сдача: {payment.get('change', 0)} ₽")
+    elif payment.get("status"):
+        print(f"Статус: {payment['status']}")
+
+
+def admin_panel():
+
+    admin_password = os.environ.get("PIZZA_ADMIN_PASSWORD")
+
+    if not admin_password:
+        print("Панель администратора отключена")
+        return
+    entered_password = getpass("Пароль администратора: ")
+
+    if not hmac.compare_digest(entered_password, admin_password):
+        print("Неверный пароль")
+        return
+
+    try:
+        orders = load_orders()
+    except (OSError, RuntimeError) as error:
+        print(f"Не удалось прочитать историю заказов: {error}")
+        return
+    print(f"История заказов: {len(orders)}")
+
+    if not orders:
+        print("Заказов пока нет")
+        return
+
+    for order in orders:
+        show_order(order)
+
+
+def main():
+
     while True:
-        quantity_clients = int(input("Сколько человек в заказе?: "))
-        try:
-            if quantity_clients <= 0:
-                print("Некорректное кол-во человек в заказе!")
-                continue
+        print("Робот Пиццемейкер")
+        print("1. Оформить заказ")
+        print("2. Панель администратора")
+        print("0. Выход")
+
+        choice = ask_int("Выберите действие: ",minimum=0,maximum=2,)
+
+        if choice == 1:
+            create_order()
+        elif choice == 2:
+            admin_panel()
+        else:
+            print("До свидания!")
             break
-        except ValueError:
-            print("Введите целое положительное число!")
-
-    all_total = 0
-    for i in range(quantity_clients):
-        print(f"   Клиент №{i + 1}")
-        age_client = get_age()
-        current_menu = menu(age_client)
-        order_sum = get_position(current_menu)
-        all_total += order_sum
-
-    print()
-    pay(all_total)
-    print("Спасибо за заказ! Приходите еще!")
-
-except ValueError:
-    print("Введено некорректное число для кол-ва гостей!")
+main()
