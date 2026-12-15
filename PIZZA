@@ -1,10 +1,12 @@
 import json
 import os
-import tempfile
+import uuid
+from datetime import datetime
+from getpass import getpass
 from pathlib import Path
 
 ORDERS_FILE = Path("orders.json")
-
+INVENTORY_FILE = Path("inventory.json")
 
 PIZZA_MENU = {
     "1": {"name": "Пицца Маргарита 33 см","price": 449,"ingredients": ["Классическое тесто","Томатный соус","Сыр Моцарелла","Свежий базилик",],},
@@ -14,7 +16,6 @@ PIZZA_MENU = {
     "5": {"name": "Пицца Грибная 33 см","price": 499,"ingredients": ["Классическое тесто","Сливочный соус","Сыр Моцарелла","Грибы Шампиньоны",],},
     "6": {"name": "Пицца Мясная 33 см","price": 699,"ingredients": ["Классическое тесто","Томатный соус","Сыр Моцарелла","Говяжий фарш","Томат","Болгарский перец","Лук","Чеснок",],},
 }
-
 
 ADULT_MENU = {
     "Напитки": {
@@ -30,7 +31,6 @@ ADULT_MENU = {
     },
 }
 
-
 KIDS_MENU = {
     "Напитки": {
         "1": {"name": "Яблочный сок 200 мл", "price": 79},
@@ -44,74 +44,81 @@ KIDS_MENU = {
     },
 }
 
-
 def ask_int(prompt, minimum=None, maximum=None):
-
     while True:
         try:
-            number = int(input(prompt).strip())
+            number = int(input(prompt))
         except ValueError:
-            print("Введите целое число.")
+            print("Введите целое число")
             continue
 
         if minimum is not None and number < minimum:
-            print(f"Число должно быть не меньше {minimum}.")
+            print(f"Число должно быть не меньше {minimum}")
             continue
 
         if maximum is not None and number > maximum:
-            print(f"Число должно быть не больше {maximum}.")
+            print(f"Число должно быть не больше {maximum}")
             continue
+
         return number
 
 def age_group(age):
+    return "детское" if age <= 7 else "взрослое"
 
-    if age <= 7:
-        return "детское"
-    else:
-        return "взрослое"
+def make_empty_inventory():
+    ingredients = set()
+    products = {}
+
+    for pizza in PIZZA_MENU.values():
+        ingredients.update(pizza["ingredients"])
+
+    for menu in (ADULT_MENU, KIDS_MENU):
+        for category in menu.values():
+            for item in category.values():
+                products[item["name"]] = 0
+
+    return {"ingredients": {name: 0 for name in sorted(ingredients)},"products": products,}
+
+def load_json(path, default):
+    if not path.exists():
+        return default
+
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except json.JSONDecodeError:
+        raise RuntimeError(f"Файл {path} содержит ошибку JSON")
+
+def save_json(path, data):
+    with path.open("w", encoding="utf-8") as file:
+        json.dump(data, file, ensure_ascii=False, indent=2)
 
 def load_orders():
-
-    if not ORDERS_FILE.exists():
-        return []
-
-    try:
-        with ORDERS_FILE.open("r", encoding="utf-8") as file:
-            orders = json.load(file)
-    except json.JSONDecodeError as error:
-        raise RuntimeError(
-            f"Файл {ORDERS_FILE} повреждён или содержит неверный JSON."
-        ) from error
+    orders = load_json(ORDERS_FILE, [])
 
     if not isinstance(orders, list):
-        raise RuntimeError(f"В файле {ORDERS_FILE} ожидался список заказов.")
+        raise RuntimeError("В файле заказов должен храниться список")
+
     return orders
 
+def load_inventory():
+    inventory = load_json(INVENTORY_FILE, make_empty_inventory())
+    defaults = make_empty_inventory()
 
-def save_order(order):
+    if not isinstance(inventory, dict):
+        raise RuntimeError("В файле остатков должен храниться объект")
 
-    orders = load_orders()
-    orders.append(order)
-    ORDERS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = None
+    for section in ("ingredients", "products"):
+        if not isinstance(inventory.get(section), dict):
+            inventory[section] = {}
 
-    try:
-        with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=ORDERS_FILE.parent,delete=False,) as temp_file:
-            json.dump(orders, temp_file, ensure_ascii=False, indent=2)
-            temp_path = Path(temp_file.name)
+        for name, amount in defaults[section].items():
+            inventory[section].setdefault(name, amount)
 
-        temp_path.replace(ORDERS_FILE)
-    finally:
-        if temp_path and temp_path.exists():
-            temp_path.unlink()
+    return inventory
 
 def show_menu(person):
-
-    if age_group(person["age"]) == "детское":
-        extra_menu = KIDS_MENU
-    else:
-        extra_menu = ADULT_MENU
-
+    extra_menu = KIDS_MENU if person["age"] <= 7 else ADULT_MENU
     categories = {"Пицца": PIZZA_MENU, **extra_menu}
     selected_items = []
 
@@ -122,169 +129,256 @@ def show_menu(person):
         for number, category_name in enumerate(category_names, start=1):
             print(f"{number}. {category_name}")
         print("0. Закончить выбор")
-        category_choice = ask_int("Выберите меню: ",minimum=0,maximum=len(category_names),)
 
-        if category_choice == 0:
-            break
-        category_name = category_names[category_choice - 1]
+        choice = ask_int("Выберите меню: ", 0, len(category_names))
+
+        if choice == 0:
+            return selected_items
+
+        category_name = category_names[choice - 1]
         menu = categories[category_name]
-        print(f"Меню «{category_name}»:")
+        print(f"Меню {category_name}:")
 
         for number, item in menu.items():
-            print(f"{number}. {item['name']} — {item['price']} ₽")
+            print(f"{number}.{item['name']}: {item['price']} ₽")
         print("0. Назад")
-        item_choice = ask_int("Выберите позицию: ",minimum=0,maximum=len(menu),)
+
+        item_choice = ask_int("Выберите позицию: ", 0, len(menu))
 
         if item_choice == 0:
             continue
 
         item = menu[str(item_choice)]
         quantity = ask_int("Количество: ", minimum=1)
-        selected_item = {
-            "name": item["name"],
-            "price": item["price"],
-            "quantity": quantity,
-            "subtotal": item["price"] * quantity,
-            "category": category_name,}
+
+        selected_item = {"name": item["name"],"price": item["price"],"quantity": quantity,"subtotal": item["price"] * quantity,"category": category_name,}
 
         if "ingredients" in item:
             selected_item["ingredients"] = item["ingredients"]
 
         selected_items.append(selected_item)
         print(f"Добавлено: {item['name']} × {quantity}")
-    return selected_items
+
+def count_required_stock(customers):
+    required = {"ingredients": {}, "products": {}}
+
+    for customer in customers:
+        for item in customer["items"]:
+            if item["category"] == "Пицца":
+                for ingredient in item["ingredients"]:
+                    required["ingredients"][ingredient] = (required["ingredients"].get(ingredient, 0) + item["quantity"])
+            else:
+                name = item["name"]
+                required["products"][name] = (required["products"].get(name, 0) + item["quantity"])
+
+    return required
+
+def show_shortages(inventory, required):
+    shortages = []
+
+    for section, items in required.items():
+        for name, needed in items.items():
+            available = inventory[section].get(name, 0)
+
+            if available < needed:
+                shortages.append(f"{name}: нужно {needed}, в наличии {available}")
+
+    return shortages
 
 def choose_payment(total):
+    print(f"Итоговая сумма: {total} ₽")
 
-    print(f"Итоговая сумма к оплате: {total} ₽")
     while True:
         method = input("Оплата (наличные/карта): ").strip().lower()
 
-        if method in {"наличные", "наличными", "нал"}:
+        if method in ("наличные", "наличными"):
             while True:
-                cash_received = ask_int("Сколько денег передаёте? ₽: ",minimum=0,)
+                received = ask_int("Сколько денег передаёте? ₽: ", minimum=0)
 
-                if cash_received < total:
-                    print(f"Не хватает {total - cash_received} ₽.")
+                if received < total:
+                    print(f"Не хватает {total - received} ₽")
                     continue
-                change = cash_received - total
-                print(f"Оплата принята. Сдача: {change} ₽")
-                return {
-                    "method": "наличные",
-                    "cash_received": cash_received,
-                    "change": change,}
 
-        if method in {"карта", "картой"}:
-            print("Выбрана оплата картой. Платёж не обрабатывается программой.")
-            return {
-                "method": "карта",
-                "status": "платёж не обработан",}
-        print("Введите «наличные» или «карта».")
+                change = received - total
+                print(f"Оплата принята. Сдача: {change} ₽")
+                return {"method": "наличные","cash_received": received,"change": change,}
+
+        if method in ("карта", "картой"):
+            print("Оплата картой программой не обрабатывается")
+            return {"method": "карта","status": "платёж не обработан",}
+
+        print("Введите наличные или карта")
 
 def create_order():
-
-    print("Новый заказ")
     customers = []
-    quantity_clients = ask_int("Сколько человек в заказе? ",minimum=1,)
+    people_count = ask_int("Сколько человек в заказе? ", minimum=1)
 
-    for number in range(1, quantity_clients + 1):
+    for number in range(1, people_count + 1):
         print(f"Участник №{number}")
-        name = input("Имя участника: ").strip()
+        name = input("Имя: ").strip()
 
         while not name:
-            print("Имя не должно быть пустым.")
-            name = input("Имя участника: ").strip()
-        age = ask_int("Возраст: ", minimum=0, maximum=120)
-        person = {
-            "name": name,
-            "age": age,
-            "age_group": age_group(age),}
-        person["items"] = show_menu(person)
+            print("Имя не должно быть пустым")
+            name = input("Имя: ").strip()
 
+        age = ask_int("Возраст: ", minimum=0, maximum=120)
+        person = {"name": name,"age": age,"age_group": age_group(age),}
+        person["items"] = show_menu(person)
         customers.append(person)
-    total = sum(item["subtotal"]for customer in customers for item in customer["items"])
+
+    total = sum(item["subtotal"] for customer in customers for item in customer["items"])
 
     if total == 0:
-        print("Заказ пустой — сохранять нечего.")
+        print("Заказ пустой")
         return
-    payment = choose_payment(total)
-    order = {
-        "id": uuid.uuid4().hex[:8],
-        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "customers": customers,
-        "total": total,
-        "payment": payment,}
 
     try:
-        save_order(order)
+        inventory = load_inventory()
     except (OSError, RuntimeError) as error:
-        print(f"Не удалось сохранить заказ: {error}")
+        print(f"Не удалось прочитать остатки: {error}")
         return
 
-    print(f"Заказ №{order['id']} сохранён в {ORDERS_FILE}.")
-    print("Спасибо за заказ! Приходите ещё!")
+    required = count_required_stock(customers)
+    shortages = show_shortages(inventory, required)
+
+    if shortages:
+        print("Заказ нельзя оформить — не хватает:")
+        for shortage in shortages:
+            print(f"— {shortage}")
+        return
+
+    payment = choose_payment(total)
+
+    for section, items in required.items():
+        for name, amount in items.items():
+            inventory[section][name] -= amount
+
+    order = {
+        "id": uuid.uuid4().hex[:8],"created_at": datetime.now().astimezone().isoformat(timespec="seconds"),"customers": customers,"total": total,"payment": payment,}
+
+    try:
+        save_json(INVENTORY_FILE, inventory)
+
+        orders = load_orders()
+        orders.append(order)
+        save_json(ORDERS_FILE, orders[-5:])
+    except (OSError, RuntimeError) as error:
+        print(f"Не удалось сохранить данные: {error}")
+        return
+
+    print("Спасибо за заказ!")
+
+def manage_inventory():
+    try:
+        inventory = load_inventory()
+    except (OSError, RuntimeError) as error:
+        print(f"Не удалось загрузить остатки: {error}")
+        return
+
+    sections = {"1": ("ingredients", "Ингредиенты"),
+                "2": ("products", "Напитки и фритюр"),
+    }
+
+    while True:
+        print("Остатки")
+        print("1. Ингредиенты")
+        print("2. Напитки и фритюр")
+        print("0. Назад")
+
+        section_choice = ask_int("Выберите раздел: ", 0, 2)
+
+        if section_choice == 0:
+            return
+
+        section, title = sections[str(section_choice)]
+        names = list(inventory[section].keys())
+        print(f"{title}:")
+
+        for number, name in enumerate(names, start=1):
+            print(f"{number}. {name} — {inventory[section][name]}")
+
+        print("0. Назад")
+        item_choice = ask_int("Выберите позицию: ", 0, len(names))
+
+        if item_choice == 0:
+            continue
+
+        name = names[item_choice - 1]
+        print("1. Добавить")
+        print("2. Списать")
+        action = ask_int("Действие: ", 1, 2)
+        amount = ask_int("Количество: ", minimum=1)
+
+        if action == 1:
+            inventory[section][name] += amount
+        elif amount <= inventory[section][name]:
+            inventory[section][name] -= amount
+        else:
+            print(f"В наличии только {inventory[section][name]}")
+            continue
+
+        try:
+            save_json(INVENTORY_FILE, inventory)
+            print(f"Новый остаток: {inventory[section][name]}")
+        except OSError as error:
+            print(f"Не удалось сохранить остатки: {error}")
+            return
 
 def show_order(order):
-
-    print(f"Заказ №{order.get('id', '—')} "f"{order.get('created_at', 'дата неизвестна')}")
+    print(f"Заказ №{order.get('id', '—')} ({order.get('created_at', 'дата неизвестна')})")
 
     for customer in order.get("customers", []):
-        print(f"  {customer.get('name', 'Без имени')}, "f"{customer.get('age', '?')} лет "f"({customer.get('age_group', 'группа не указана')}):")
-
+        print(f"{customer.get('name', 'Без имени')}, {customer.get('age', '?')} лет:")
         for item in customer.get("items", []):
             print(f"{item.get('name', 'Позиция')} × {item.get('quantity', 0)} — {item.get('subtotal', 0)} ₽")
 
-            ingredients = item.get("ingredients")
-            if ingredients:
-                print(f"Состав: {', '.join(ingredients)}")
-
-    payment = order.get("payment", {})
-    print(f"Итого: {order.get('total', 0)} ₽")
-    print(f"Оплата: {payment.get('method', 'не указана')}")
-
-    if "cash_received" in payment:
-        print(f"Получено: {payment['cash_received']} ₽; "f"сдача: {payment.get('change', 0)} ₽")
-    elif payment.get("status"):
-        print(f"Статус: {payment['status']}")
-
+    print(f"  Итого: {order.get('total', 0)} ₽")
+    print(f"  Оплата: {order.get('payment', {}).get('method', 'не указана')}")
 
 def admin_panel():
+    password = os.environ.get("PIZZA_ADMIN_PASSWORD")
 
-    admin_password = os.environ.get("PIZZA_ADMIN_PASSWORD")
-
-    if not admin_password:
+    if not password:
         print("Панель администратора отключена")
         return
-    entered_password = getpass("Пароль администратора: ")
-
-    if not hmac.compare_digest(entered_password, admin_password):
+    if getpass("Пароль администратора: ") != password:
         print("Неверный пароль")
         return
 
-    try:
-        orders = load_orders()
-    except (OSError, RuntimeError) as error:
-        print(f"Не удалось прочитать историю заказов: {error}")
-        return
-    print(f"История заказов: {len(orders)}")
+    while True:
+        print("Панель администратора")
+        print("1. История заказов")
+        print("2. Управление остатками")
+        print("0. Назад")
 
-    if not orders:
-        print("Заказов пока нет")
-        return
+        choice = ask_int("Выберите действие: ", 0, 2)
 
-    for order in orders:
-        show_order(order)
+        if choice == 0:
+            return
+        if choice == 2:
+            manage_inventory()
+            continue
 
+        try:
+            orders = load_orders()
+        except (OSError, RuntimeError) as error:
+            print(f"Не удалось загрузить заказы: {error}")
+            continue
+
+        if not orders:
+            print("Заказов пока нет")
+        else:
+            for order in orders:
+                show_order(order)
 
 def main():
-
     while True:
         print("Робот Пиццемейкер")
         print("1. Оформить заказ")
         print("2. Панель администратора")
         print("0. Выход")
 
-        choice = ask_int("Выберите действие: ",minimum=0,maximum=2,)
+        choice = ask_int("Выберите действие: ", 0, 2)
 
         if choice == 1:
             create_order()
@@ -293,4 +387,5 @@ def main():
         else:
             print("До свидания!")
             break
+
 main()
