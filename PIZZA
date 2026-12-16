@@ -339,22 +339,26 @@ def admin_panel():
     password = os.environ.get("PIZZA_ADMIN_PASSWORD")
 
     if not password:
-        print("Панель администратора отключена")
+        print("Панель администратора отключена: не задана переменная PIZZA_ADMIN_PASSWORD")
         return
-    if getpass("Пароль администратора: ") != password:
+
+    entered_password = input("Пароль администратора: ")
+
+    if entered_password != password:
         print("Неверный пароль")
         return
 
     while True:
         print("Панель администратора")
         print("1. История заказов")
-        print("2. Управление остатками")
+        print("2. Управление ингридиентами")
         print("0. Назад")
 
         choice = ask_int("Выберите действие: ", 0, 2)
 
         if choice == 0:
             return
+
         if choice == 2:
             manage_inventory()
             continue
